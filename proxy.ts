@@ -13,4 +13,4 @@ export function proxy(request: NextRequest) {
   });
 }
 
-export const config = { matcher: ["/", "/api/dashboard", "/api/collector"] };
+export const config = { matcher: ["/", "/history/:path*", "/api/dashboard", "/api/collector", "/api/history"] };

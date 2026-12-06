@@ -1,6 +1,6 @@
 import pg from "pg";
-import { HISTORY_LIMIT, type CollectorStatus, type Dashboard, type HistoryFilter, type Round } from "./dashboard-types";
-import { getSampleDashboard } from "./sample-data";
+import { HISTORY_LIMIT, type CollectorStatus, type Dashboard, type HistoryFilter, type Round, type RoundHistory } from "./dashboard-types";
+import { getSampleDashboard, getSampleHistory } from "./sample-data";
 
 let pool: pg.Pool | undefined;
 
@@ -29,6 +29,7 @@ const roundColumns = `
   cycle,
   cycle_closed AS "cycleClosed"
 `;
+const timeline = "COALESCE(crash_at, observed_at)";
 
 function preserveTimestampPrecision(round: Round): Round {
   const source = round.sourceTimestamp?.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{7,9})(Z|[+-]\d{2}:\d{2})$/);
@@ -59,9 +60,32 @@ export async function requestCollectorRefresh() {
   return result.rowCount === 1;
 }
 
-export async function getDashboard(filter: HistoryFilter = "all", before: string | null = null): Promise<Dashboard> {
+async function queryHistory(database: pg.Pool | pg.PoolClient, filter: HistoryFilter, before: string | null): Promise<RoundHistory> {
+  const parameters: (number | string)[] = [HISTORY_LIMIT + 1];
+  const conditions = [];
+  if (filter !== "all") conditions.push(`outcome = $${parameters.push(filter)}`);
+  if (before) conditions.push(`(${timeline}, id) < (
+    SELECT ${timeline}, id FROM aviator.rounds WHERE id = $${parameters.push(before)}::bigint
+  )`);
+  const { rows } = await database.query<Round>(`
+    SELECT ${roundColumns} FROM aviator.rounds
+    ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
+    ORDER BY ${timeline} DESC, rounds.id DESC LIMIT $1
+  `, parameters);
+  const history = rows.slice(0, HISTORY_LIMIT).map(preserveTimestampPrecision);
+  return { history, nextCursor: rows.length > HISTORY_LIMIT ? history.at(-1)!.id : null };
+}
+
+export function getHistory(filter: HistoryFilter = "all", before: string | null = null): Promise<RoundHistory> {
   const database = databasePool();
-  if (!database) return getSampleDashboard(filter, before);
+  return database ? queryHistory(database, filter, before) : Promise.resolve(getSampleHistory(filter, before));
+}
+
+export async function getDashboard(
+  filter: HistoryFilter = "all", before: string | null = null, includeHistory = true,
+): Promise<Dashboard> {
+  const database = databasePool();
+  if (!database) return getSampleDashboard(filter, before, includeHistory);
   const client = await database.connect();
   try {
     await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -75,20 +99,11 @@ export async function getDashboard(filter: HistoryFilter = "all", before: string
       WHERE s.singleton
     `);
     const { rows: recent } = await client.query<Round>(`
-      SELECT ${roundColumns} FROM aviator.rounds ORDER BY rounds.id DESC LIMIT 24
+      SELECT ${roundColumns} FROM aviator.rounds ORDER BY ${timeline} DESC, rounds.id DESC LIMIT 24
     `);
-    const parameters: (number | string)[] = [HISTORY_LIMIT + 1];
-    const conditions = [];
-    if (filter !== "all") conditions.push(`outcome = $${parameters.push(filter)}`);
-    if (before) conditions.push(`id < $${parameters.push(before)}::bigint`);
-    const { rows } = await client.query<Round>(`
-      SELECT ${roundColumns} FROM aviator.rounds
-      ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
-      ORDER BY rounds.id DESC LIMIT $1
-    `, parameters);
+    const history = includeHistory ? await queryHistory(client, filter, before) : { history: [], nextCursor: null };
 
     await client.query("COMMIT");
-    const history = rows.slice(0, HISTORY_LIMIT).map(preserveTimestampPrecision);
     return {
       sample: false,
       status: state.online || state.status === "stopped" ? state.status ?? "offline" : "offline",
@@ -107,8 +122,7 @@ export async function getDashboard(filter: HistoryFilter = "all", before: string
         cycleLosses: state.cycle_losses,
       },
       recent: recent.map(preserveTimestampPrecision),
-      history,
-      nextCursor: rows.length > HISTORY_LIMIT ? history.at(-1)!.id : null,
+      ...history,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);

@@ -1,5 +1,5 @@
 export const LOSS_LIMIT = 10;
-export const HISTORY_LIMIT = 10;
+export const HISTORY_LIMIT = 25;
 
 export type Outcome = "win" | "loss" | "neutral";
 export type HistoryFilter = "all" | Outcome;
@@ -26,7 +26,12 @@ export type CollectorStatus =
   | "reconnecting"
   | "stopped";
 
-export type Dashboard = {
+export type RoundHistory = {
+  history: Round[];
+  nextCursor: string | null;
+};
+
+export type Dashboard = RoundHistory & {
   sample: boolean;
   status: CollectorStatus;
   collector: {
@@ -44,6 +49,4 @@ export type Dashboard = {
     cycleLosses: number;
   };
   recent: Round[];
-  history: Round[];
-  nextCursor: string | null;
 };

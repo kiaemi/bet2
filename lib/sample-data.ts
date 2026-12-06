@@ -1,4 +1,4 @@
-import { HISTORY_LIMIT, LOSS_LIMIT, type Dashboard, type HistoryFilter, type Round } from "./dashboard-types";
+import { HISTORY_LIMIT, LOSS_LIMIT, type Dashboard, type HistoryFilter, type Round, type RoundHistory } from "./dashboard-types";
 
 const multipliers = [
   "1.11", "2.73", "1.20", "1.09", "1.83", "1.25", "3.17", "1.00", "1.13", "1.40",
@@ -14,12 +14,12 @@ const baseTime = Date.UTC(2026, 11, 2, 14, 14, 6, 247);
 const rounds = multipliers.map((multiplier, index): Round => {
   const number = Number(multiplier);
   const outcome = number < 1.4 ? "loss" : number > 1.4 ? "win" : "neutral";
+  stats.cycleLosses = outcome === "loss" ? stats.cycleLosses + 1 : 0;
   if (outcome === "win") {
     stats.wins++;
     stats.cycleWins++;
   } else if (outcome === "loss") {
     stats.losses++;
-    stats.cycleLosses++;
   } else {
     stats.neutral++;
   }
@@ -40,24 +40,26 @@ const rounds = multipliers.map((multiplier, index): Round => {
   if (cycleClosed) {
     stats.cycle++;
     stats.cycleWins = 0;
-    stats.cycleLosses = 0;
   }
   return round;
 }).reverse();
 
-export function getSampleDashboard(filter: HistoryFilter, before: string | null): Dashboard {
+export function getSampleHistory(filter: HistoryFilter, before: string | null): RoundHistory {
   const matching = rounds.filter((round) =>
     (filter === "all" || round.outcome === filter) && (!before || BigInt(round.id) < BigInt(before)),
   );
   const history = matching.slice(0, HISTORY_LIMIT);
 
+  return { history, nextCursor: matching.length > HISTORY_LIMIT ? history.at(-1)!.id : null };
+}
+
+export function getSampleDashboard(filter: HistoryFilter, before: string | null, includeHistory: boolean): Dashboard {
   return {
     sample: true,
     status: "sample",
     collector: null,
     stats,
     recent: rounds.slice(0, 24),
-    history,
-    nextCursor: matching.length > HISTORY_LIMIT ? history.at(-1)!.id : null,
+    ...(includeHistory ? getSampleHistory(filter, before) : { history: [], nextCursor: null }),
   };
 }

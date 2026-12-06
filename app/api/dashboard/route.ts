@@ -1,19 +1,12 @@
 import { getDashboard } from "@/lib/dashboard";
-import type { HistoryFilter } from "@/lib/dashboard-types";
+import { readHistoryRequest } from "@/lib/history-request";
 
 export async function GET(request: Request) {
-  const params = new URL(request.url).searchParams;
-  const filter = params.get("outcome") ?? "all";
-  const before = params.get("before");
-  if (!["all", "win", "loss", "neutral"].includes(filter)) {
-    return Response.json({ error: "Unknown outcome filter." }, { status: 400 });
-  }
-  if (before !== null && (!/^\d{1,19}$/.test(before) || BigInt(before) > 9223372036854775807n)) {
-    return Response.json({ error: "Invalid page cursor." }, { status: 400 });
-  }
+  const query = readHistoryRequest(request);
+  if ("error" in query) return Response.json({ error: query.error }, { status: 400 });
 
   try {
-    const dashboard = await getDashboard(filter as HistoryFilter, before);
+    const dashboard = await getDashboard(query.filter, query.before, query.view !== "overview");
     return Response.json(dashboard, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return Response.json({ error: "The round database is unavailable." }, {
