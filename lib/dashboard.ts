@@ -75,7 +75,7 @@ export async function getDashboard(filter: HistoryFilter = "all", before: string
       WHERE s.singleton
     `);
     const { rows: recent } = await client.query<Round>(`
-      SELECT ${roundColumns} FROM aviator.rounds ORDER BY id DESC LIMIT 24
+      SELECT ${roundColumns} FROM aviator.rounds ORDER BY rounds.id DESC LIMIT 24
     `);
     const parameters: (number | string)[] = [HISTORY_LIMIT + 1];
     const conditions = [];
@@ -84,7 +84,7 @@ export async function getDashboard(filter: HistoryFilter = "all", before: string
     const { rows } = await client.query<Round>(`
       SELECT ${roundColumns} FROM aviator.rounds
       ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
-      ORDER BY id DESC LIMIT $1
+      ORDER BY rounds.id DESC LIMIT $1
     `, parameters);
 
     await client.query("COMMIT");
