@@ -1,6 +1,6 @@
 import pg from "pg";
-import { HISTORY_LIMIT, type CollectorStatus, type Dashboard, type HistoryFilter, type Round, type RoundHistory } from "./dashboard-types";
-import { getSampleDashboard, getSampleHistory } from "./sample-data";
+import { HISTORY_LIMIT, REPEATS_LIMIT, type CollectorStatus, type Dashboard, type HistoryFilter, type MultiplierCount, type Round, type RoundHistory } from "./dashboard-types";
+import { getSampleDashboard, getSampleHistory, getSampleRepeats } from "./sample-data";
 
 let pool: pg.Pool | undefined;
 
@@ -79,6 +79,19 @@ async function queryHistory(database: pg.Pool | pg.PoolClient, filter: HistoryFi
 export function getHistory(filter: HistoryFilter = "all", before: string | null = null): Promise<RoundHistory> {
   const database = databasePool();
   return database ? queryHistory(database, filter, before) : Promise.resolve(getSampleHistory(filter, before));
+}
+
+export async function getRepeats(page: number, multiplier: string | null) {
+  const database = databasePool();
+  const rows = database ? (await database.query<MultiplierCount>(`
+    SELECT trim_scale(multiplier)::text AS multiplier, occurrences::text AS occurrences
+    FROM aviator.multiplier_counts
+    WHERE occurrences > 1
+      AND ($1::numeric IS NULL OR multiplier = $1::numeric)
+    ORDER BY multiplier_counts.occurrences DESC, multiplier_counts.multiplier
+    LIMIT $2 OFFSET $3
+  `, [multiplier, REPEATS_LIMIT + 1, (page - 1) * REPEATS_LIMIT])).rows : getSampleRepeats(page, multiplier);
+  return { page, items: rows.slice(0, REPEATS_LIMIT), hasNext: rows.length > REPEATS_LIMIT };
 }
 
 export async function getDashboard(

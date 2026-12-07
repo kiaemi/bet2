@@ -1,5 +1,11 @@
 export const LOSS_LIMIT = 10;
 export const HISTORY_LIMIT = 25;
+export const REPEATS_LIMIT = 30;
+
+export type MultiplierCount = {
+  multiplier: string;
+  occurrences: string;
+};
 
 export type Outcome = "win" | "loss" | "neutral";
 export type HistoryFilter = "all" | Outcome;

@@ -46,6 +46,51 @@ CREATE INDEX IF NOT EXISTS rounds_outcome_order_idx ON aviator.rounds (outcome, 
 DROP INDEX IF EXISTS aviator.rounds_timeline_idx;
 DROP INDEX IF EXISTS aviator.rounds_outcome_timeline_idx;
 
+DO $$
+BEGIN
+  IF to_regclass('aviator.multiplier_counts') IS NULL THEN
+    LOCK TABLE aviator.rounds IN SHARE ROW EXCLUSIVE MODE;
+    CREATE TABLE aviator.multiplier_counts (
+      multiplier numeric PRIMARY KEY,
+      occurrences bigint NOT NULL CHECK (occurrences >= 0)
+    );
+    INSERT INTO aviator.multiplier_counts (multiplier, occurrences)
+    SELECT multiplier, count(*) FROM aviator.rounds GROUP BY multiplier;
+  END IF;
+END;
+$$;
+
+CREATE INDEX IF NOT EXISTS multiplier_counts_repeats_idx
+  ON aviator.multiplier_counts (occurrences DESC, multiplier)
+  WHERE occurrences > 1;
+
+CREATE OR REPLACE FUNCTION aviator.sync_multiplier_counts() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'TRUNCATE' THEN
+    TRUNCATE aviator.multiplier_counts;
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.multiplier = OLD.multiplier THEN RETURN NULL; END IF;
+  IF TG_OP IN ('UPDATE', 'DELETE') THEN
+    UPDATE aviator.multiplier_counts SET occurrences = occurrences - 1 WHERE multiplier = OLD.multiplier;
+    DELETE FROM aviator.multiplier_counts WHERE multiplier = OLD.multiplier AND occurrences = 0;
+  END IF;
+  IF TG_OP IN ('INSERT', 'UPDATE') THEN
+    INSERT INTO aviator.multiplier_counts AS counts (multiplier, occurrences) VALUES (NEW.multiplier, 1)
+    ON CONFLICT (multiplier) DO UPDATE SET occurrences = counts.occurrences + 1;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER rounds_multiplier_counts
+  AFTER INSERT OR UPDATE OF multiplier OR DELETE ON aviator.rounds
+  FOR EACH ROW EXECUTE FUNCTION aviator.sync_multiplier_counts();
+
+CREATE OR REPLACE TRIGGER rounds_clear_multiplier_counts
+  AFTER TRUNCATE ON aviator.rounds
+  FOR EACH STATEMENT EXECUTE FUNCTION aviator.sync_multiplier_counts();
+
 CREATE TABLE IF NOT EXISTS aviator.collector_status (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   status text NOT NULL CHECK (status IN ('connecting', 'waiting', 'collecting', 'reconnecting', 'stopped')),

@@ -1,4 +1,4 @@
-import { HISTORY_LIMIT, LOSS_LIMIT, type Dashboard, type HistoryFilter, type Round, type RoundHistory } from "./dashboard-types";
+import { HISTORY_LIMIT, LOSS_LIMIT, REPEATS_LIMIT, type Dashboard, type HistoryFilter, type MultiplierCount, type Round, type RoundHistory } from "./dashboard-types";
 
 const multipliers = [
   "1.11", "2.73", "1.20", "1.09", "1.83", "1.25", "3.17", "1.00", "1.13", "1.40",
@@ -62,4 +62,18 @@ export function getSampleDashboard(filter: HistoryFilter, before: string | null,
     recent: rounds.slice(0, 24),
     ...(includeHistory ? getSampleHistory(filter, before) : { history: [], nextCursor: null }),
   };
+}
+
+export function getSampleRepeats(page: number, multiplier: string | null): MultiplierCount[] {
+  const counts = new Map<number, number>();
+  for (const value of multipliers) {
+    const number = Number(value);
+    counts.set(number, (counts.get(number) ?? 0) + 1);
+  }
+  const offset = (page - 1) * REPEATS_LIMIT;
+  return [...counts]
+    .filter(([value, count]) => count > 1 && (multiplier === null || value === Number(multiplier)))
+    .sort(([a, aCount], [b, bCount]) => bCount - aCount || a - b)
+    .slice(offset, offset + REPEATS_LIMIT + 1)
+    .map(([value, count]) => ({ multiplier: String(value), occurrences: String(count) }));
 }
