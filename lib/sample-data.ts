@@ -64,7 +64,7 @@ export function getSampleDashboard(filter: HistoryFilter, before: string | null,
   };
 }
 
-export function getSampleRepeats(page: number, multiplier: string | null): MultiplierCount[] {
+export function getSampleRepeats(page: number, multiplier: string | null, minimum: number): MultiplierCount[] {
   const counts = new Map<number, number>();
   for (const value of multipliers) {
     const number = Number(value);
@@ -72,7 +72,7 @@ export function getSampleRepeats(page: number, multiplier: string | null): Multi
   }
   const offset = (page - 1) * REPEATS_LIMIT;
   return [...counts]
-    .filter(([value, count]) => count > 1 && (multiplier === null || value === Number(multiplier)))
+    .filter(([value, count]) => count >= minimum && (multiplier === null || value === Number(multiplier)))
     .sort(([a, aCount], [b, bCount]) => bCount - aCount || a - b)
     .slice(offset, offset + REPEATS_LIMIT + 1)
     .map(([value, count]) => ({ multiplier: String(value), occurrences: String(count) }));

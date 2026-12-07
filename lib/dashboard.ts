@@ -81,16 +81,17 @@ export function getHistory(filter: HistoryFilter = "all", before: string | null 
   return database ? queryHistory(database, filter, before) : Promise.resolve(getSampleHistory(filter, before));
 }
 
-export async function getRepeats(page: number, multiplier: string | null) {
+export async function getRepeats(page: number, multiplier: string | null, repeatedOnly: boolean) {
   const database = databasePool();
+  const minimum = repeatedOnly ? 2 : 1;
   const rows = database ? (await database.query<MultiplierCount>(`
     SELECT trim_scale(multiplier)::text AS multiplier, occurrences::text AS occurrences
     FROM aviator.multiplier_counts
-    WHERE occurrences > 1
+    WHERE occurrences >= $4
       AND ($1::numeric IS NULL OR multiplier = $1::numeric)
     ORDER BY multiplier_counts.occurrences DESC, multiplier_counts.multiplier
     LIMIT $2 OFFSET $3
-  `, [multiplier, REPEATS_LIMIT + 1, (page - 1) * REPEATS_LIMIT])).rows : getSampleRepeats(page, multiplier);
+  `, [multiplier, REPEATS_LIMIT + 1, (page - 1) * REPEATS_LIMIT, minimum])).rows : getSampleRepeats(page, multiplier, minimum);
   return { page, items: rows.slice(0, REPEATS_LIMIT), hasNext: rows.length > REPEATS_LIMIT };
 }
 

@@ -100,9 +100,9 @@ h1 { margin: 0; font-size: clamp(29px, 3.2vw, 39px); font-weight: 700; line-heig
 .accent { color: var(--lime); }
 
 .segmented { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid #2b323c; border-radius: 8px; background: #0f1318; flex: 0 0 auto; }
-.segmented button { padding: 5px 8px; color: var(--muted); border-radius: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; transition: background-color .17s, color .17s; }
-.segmented button:hover { color: var(--text); }
-.segmented button[aria-pressed="true"] { color: var(--text); background: #262e38; }
+.segmented :is(button, a) { padding: 5px 8px; color: var(--muted); border-radius: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; transition: background-color .17s, color .17s; }
+.segmented :is(button, a):hover { color: var(--text); }
+.segmented :is([aria-pressed="true"], [aria-current="page"]) { color: var(--text); background: #262e38; }
 
 .chart { margin: 23px 4px 0 2px; }
 .plot { height: 164px; position: relative; margin-left: 35px; }
@@ -200,7 +200,8 @@ td { color: #ced7e1; }
 .closed-badge { margin-left: 7px; color: var(--coral); font-size: 12px; font-weight: 600; }
 .table-empty { color: var(--muted); text-align: center; padding: 24px; }
 .table-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; padding: 10px 19px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
-.history-panel .repeat-filter { justify-content: start; align-items: end; flex-wrap: wrap; gap: 8px; }
+.history-panel .repeat-controls { align-items: end; flex-wrap: wrap; }
+.repeat-filter { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .repeat-filter label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .repeat-filter input { width: min(38vw, 165px); padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: #0f1318; color: var(--text); font-size: 14px; }
 .repeat-table { min-width: 0; white-space: normal; }
@@ -236,5 +237,5 @@ td { color: #ced7e1; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .page-enter, .history-batch { animation: none; }
-  .bar, .progress-ring, .sidebar-nav a, .segmented button, .collector-button { transition: none; }
+  .bar, .progress-ring, .sidebar-nav a, .segmented :is(button, a), .collector-button { transition: none; }
 }
