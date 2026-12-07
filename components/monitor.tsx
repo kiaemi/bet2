@@ -78,8 +78,7 @@ function CrashChart({ rounds }: { rounds: Round[] }) {
       ) : <div className="chart-empty">Crash multipliers will appear as rounds are recorded.</div>}
       <div className="chart-legend">
         <span><i className="dot dot-win" />Above 1.40×</span>
-        <span><i className="dot dot-loss" />Below 1.40×</span>
-        <span><i className="dot dot-neutral" />Exactly 1.40×</span>
+        <span><i className="dot dot-loss" />1.40× or below</span>
       </div>
     </section>
   );
@@ -110,7 +109,7 @@ function CyclePanel({ stats }: { stats: Dashboard["stats"] | undefined }) {
         <div><span className="dot dot-loss" />Losses until alert <strong>{stats ? Math.max(0, LOSS_LIMIT - losses) : "—"}</strong></div>
       </div>
       <p className="cycle-note" role="status">
-        {losses >= LOSS_LIMIT ? "10-loss streak recorded." : "A win or neutral round resets the streak."}
+        {losses >= LOSS_LIMIT ? "10-loss streak recorded." : "A win resets the streak."}
       </p>
     </section>
   );
@@ -188,7 +187,7 @@ export function Monitor({ initial }: { initial: Dashboard | null }) {
   const metrics = [
     { label: "Rounds tracked", value: total, detail: "All recorded rounds", icon: Gauge, tone: "purple" },
     { label: "Total wins", value: stats?.wins, detail: "Above 1.40×", icon: TrendingUp, tone: "green" },
-    { label: "Total losses", value: stats?.losses, detail: "Below 1.40×", icon: TrendingDown, tone: "red" },
+    { label: "Total losses", value: stats?.losses, detail: "1.40× or below", icon: TrendingDown, tone: "red" },
     { label: "Lost cycles", value: stats ? stats.cycle - 1 : undefined, detail: "10 consecutive losses", icon: Crosshair, tone: "blue" },
   ];
 

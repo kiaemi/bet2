@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS aviator.tracker_state (
 );
 
 LOCK TABLE aviator.tracker_state IN ACCESS EXCLUSIVE MODE;
+ALTER TABLE aviator.tracker_state
+  ADD COLUMN IF NOT EXISTS round_sequence_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS start_after_round bigint,
+  ADD COLUMN IF NOT EXISTS round_score_version smallint NOT NULL DEFAULT 0;
 INSERT INTO aviator.tracker_state DEFAULT VALUES ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS aviator.rounds (
@@ -30,10 +34,17 @@ CREATE TABLE IF NOT EXISTS aviator.rounds (
   cycle_closed boolean NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS rounds_timeline_idx
-  ON aviator.rounds ((COALESCE(crash_at, observed_at)), id);
-CREATE INDEX IF NOT EXISTS rounds_outcome_timeline_idx
-  ON aviator.rounds (outcome, (COALESCE(crash_at, observed_at)), id);
+ALTER TABLE aviator.rounds
+  ADD COLUMN IF NOT EXISTS total_wins bigint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS provider_sequence bigint,
+  ADD COLUMN IF NOT EXISTS round_order numeric GENERATED ALWAYS AS (
+    COALESCE(provider_sequence::numeric, extract(epoch FROM COALESCE(crash_at, observed_at) AT TIME ZONE 'UTC'))
+  ) STORED;
+
+CREATE INDEX IF NOT EXISTS rounds_order_idx ON aviator.rounds (round_order, id);
+CREATE INDEX IF NOT EXISTS rounds_outcome_order_idx ON aviator.rounds (outcome, round_order, id);
+DROP INDEX IF EXISTS aviator.rounds_timeline_idx;
+DROP INDEX IF EXISTS aviator.rounds_outcome_timeline_idx;
 
 CREATE TABLE IF NOT EXISTS aviator.collector_status (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
@@ -53,12 +64,17 @@ INSERT INTO aviator.collector_control DEFAULT VALUES ON CONFLICT DO NOTHING;
 CREATE OR REPLACE FUNCTION aviator.rebuild_round_scores() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   WITH ordered AS (
-    SELECT id, outcome, row_number() OVER (ORDER BY COALESCE(crash_at, observed_at), id) AS position
+    SELECT id, CASE WHEN multiplier <= 1.4 THEN 'loss' ELSE 'win' END AS outcome,
+           provider_sequence, lag(provider_sequence) OVER timeline AS prior_sequence,
+           row_number() OVER timeline AS position
     FROM aviator.rounds
+    WINDOW timeline AS (ORDER BY round_order, id)
   ), streaks AS (
-    SELECT *, (position - COALESCE(max(position) FILTER (WHERE outcome <> 'loss') OVER (
-      ORDER BY position ROWS UNBOUNDED PRECEDING
-    ), 0))::integer AS losses
+    SELECT *, (position - COALESCE(max(CASE
+      WHEN outcome = 'win' THEN position
+      WHEN provider_sequence - prior_sequence > 1 THEN position - 1
+    END) OVER (ORDER BY position ROWS UNBOUNDED PRECEDING), 0))::integer AS losses,
+    count(*) FILTER (WHERE outcome = 'win') OVER (ORDER BY position ROWS UNBOUNDED PRECEDING) AS total_wins
     FROM ordered
   ), cycles AS (
     SELECT *, (1 + count(*) FILTER (WHERE losses = 10) OVER (
@@ -72,15 +88,16 @@ BEGIN
     FROM cycles
   )
   UPDATE aviator.rounds r
-  SET cycle = s.cycle, cycle_wins = s.wins, cycle_losses = s.losses, cycle_closed = s.losses = 10
+  SET outcome = s.outcome, cycle = s.cycle, cycle_wins = s.wins,
+      cycle_losses = s.losses, cycle_closed = s.losses = 10, total_wins = s.total_wins
   FROM scores s
   WHERE r.id = s.id
-    AND (r.cycle, r.cycle_wins, r.cycle_losses, r.cycle_closed)
-      IS DISTINCT FROM (s.cycle, s.wins, s.losses, s.losses = 10);
+    AND (r.outcome, r.cycle, r.cycle_wins, r.cycle_losses, r.cycle_closed, r.total_wins)
+      IS DISTINCT FROM (s.outcome, s.cycle, s.wins, s.losses, s.losses = 10, s.total_wins);
 
   WITH latest AS (
     SELECT cycle, cycle_wins, cycle_losses, cycle_closed
-    FROM aviator.rounds ORDER BY COALESCE(crash_at, observed_at) DESC, id DESC LIMIT 1
+    FROM aviator.rounds ORDER BY round_order DESC, id DESC LIMIT 1
   ), totals AS (
     SELECT count(*) FILTER (WHERE outcome = 'win') AS wins,
            count(*) FILTER (WHERE outcome = 'loss') AS losses,
@@ -106,9 +123,27 @@ BEGIN
   ) THEN
     ALTER TABLE aviator.tracker_state DROP CONSTRAINT tracker_state_cycle_losses_check;
     ALTER TABLE aviator.tracker_state ADD CONSTRAINT tracker_state_nonnegative_loss_streak CHECK (cycle_losses >= 0);
-    PERFORM aviator.rebuild_round_scores();
     DROP INDEX IF EXISTS aviator.rounds_outcome_id_idx;
   END IF;
+  IF (SELECT round_score_version FROM aviator.tracker_state WHERE singleton) = 0 THEN
+    PERFORM aviator.rebuild_round_scores();
+    UPDATE aviator.tracker_state SET round_score_version = 1 WHERE singleton;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION aviator.enable_round_sequence() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  enabled boolean;
+BEGIN
+  SELECT round_sequence_enabled INTO STRICT enabled FROM aviator.tracker_state WHERE singleton FOR UPDATE;
+  IF enabled THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM aviator.rounds WHERE round_id !~ '^[0-9]{1,18}$') THEN
+    RAISE EXCEPTION 'This history contains non-numeric round IDs';
+  END IF;
+  UPDATE aviator.rounds SET provider_sequence = round_id::bigint;
+  PERFORM aviator.rebuild_round_scores();
+  UPDATE aviator.tracker_state SET round_sequence_enabled = true WHERE singleton;
 END;
 $$;
 
@@ -126,36 +161,47 @@ DECLARE
   next_losses integer;
   closed boolean;
   inserted_id bigint;
+  inserted_order numeric;
+  sequence_number bigint;
+  latest_sequence bigint;
+  latest_order numeric;
 BEGIN
   SELECT * INTO STRICT current_state
   FROM aviator.tracker_state WHERE singleton FOR UPDATE;
 
-  round_outcome := CASE
-    WHEN p_multiplier < 1.4 THEN 'loss'
-    WHEN p_multiplier > 1.4 THEN 'win'
-    ELSE 'neutral'
-  END;
+  IF current_state.round_sequence_enabled THEN
+    sequence_number := p_round_id::bigint;
+    IF sequence_number <= current_state.start_after_round THEN RETURN false; END IF;
+  END IF;
+
+  SELECT provider_sequence, round_order INTO latest_sequence, latest_order
+  FROM aviator.rounds ORDER BY round_order DESC, id DESC LIMIT 1;
+
+  round_outcome := CASE WHEN p_multiplier <= 1.4 THEN 'loss' ELSE 'win' END;
   next_wins := current_state.cycle_wins + (round_outcome = 'win')::integer;
   next_losses := CASE WHEN round_outcome = 'loss' THEN current_state.cycle_losses + 1 ELSE 0 END;
+  IF round_outcome = 'loss' AND sequence_number - latest_sequence > 1 THEN next_losses := 1; END IF;
   closed := next_losses = 10;
 
   INSERT INTO aviator.rounds (
     round_id, multiplier, crash_at, source_timestamp, observed_at,
-    outcome, cycle, cycle_wins, cycle_losses, cycle_closed
+    outcome, cycle, cycle_wins, cycle_losses, cycle_closed, total_wins, provider_sequence
   ) VALUES (
     p_round_id, p_multiplier, p_crash_at, p_source_timestamp, p_observed_at,
-    round_outcome, current_state.cycle, next_wins, next_losses, closed
-  ) ON CONFLICT (round_id) DO NOTHING RETURNING id INTO inserted_id;
+    round_outcome, current_state.cycle, next_wins, next_losses, closed,
+    current_state.total_wins + (round_outcome = 'win')::integer, sequence_number
+  ) ON CONFLICT (round_id) DO NOTHING RETURNING id, round_order INTO inserted_id, inserted_order;
 
   IF inserted_id IS NULL THEN
+    IF sequence_number IS NOT NULL AND p_crash_at IS NOT NULL THEN
+      UPDATE aviator.rounds SET crash_at = p_crash_at, source_timestamp = p_source_timestamp
+      WHERE round_id = p_round_id AND crash_at IS NULL;
+    END IF;
     RETURN false;
   END IF;
 
   -- The collector can replay a buffered result after a newer round is saved.
-  IF EXISTS (
-    SELECT 1 FROM aviator.rounds
-    WHERE COALESCE(crash_at, observed_at) > COALESCE(p_crash_at, p_observed_at)
-  ) THEN
+  IF inserted_order < latest_order THEN
     PERFORM aviator.rebuild_round_scores();
     RETURN true;
   END IF;

@@ -9,7 +9,6 @@ const filters: { value: HistoryFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "win", label: "Wins" },
   { value: "loss", label: "Losses" },
-  { value: "neutral", label: "Neutral" },
 ];
 
 const RoundRows = memo(function RoundRows({ rounds }: { rounds: Round[] }) {
@@ -26,6 +25,8 @@ const RoundRows = memo(function RoundRows({ rounds }: { rounds: Round[] }) {
             </td>
             <td className={`multiplier multiplier-${round.outcome}`}>{displayMultiplier(round.multiplier)}</td>
             <td><span className={`outcome outcome-${round.outcome}`}><i className={`dot dot-${round.outcome}`} />{round.outcome}</span></td>
+            <td>losestreak{round.loseStreak}</td>
+            <td>{round.totalWins}</td>
             <td>#{round.cycle}{round.cycleClosed && <span className="closed-badge">10-loss streak</span>}</td>
           </tr>
         );
@@ -38,14 +39,18 @@ function HistoryFeed({ filter, initial }: { filter: HistoryFilter; initial: Hist
   const [batches, setBatches] = useState<Round[][]>(initial?.history.length ? [initial.history] : []);
   const [cursor, setCursor] = useState(initial?.nextCursor ?? null);
   const [state, setState] = useState<"idle" | "loading" | "error">(initial ? "idle" : "loading");
-  const inFlight = useRef<AbortController | null>(null);
+  const inFlight = useRef<{ controller: AbortController; background: boolean } | null>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+  const head = useRef(initial?.history ?? []);
 
-  const loadPage = useCallback(async (before: string | null) => {
-    if (inFlight.current) return;
+  const loadPage = useCallback(async (before: string | null, background = false) => {
+    if (inFlight.current) {
+      if (background || !inFlight.current.background) return;
+      inFlight.current.controller.abort();
+    }
     const request = new AbortController();
-    inFlight.current = request;
-    setState("loading");
+    inFlight.current = { controller: request, background };
+    if (!background) setState("loading");
     try {
       const params = new URLSearchParams({ outcome: filter });
       if (before) params.set("before", before);
@@ -53,23 +58,36 @@ function HistoryFeed({ filter, initial }: { filter: HistoryFilter; initial: Hist
       if (!response.ok) throw new Error("History request failed");
       const page: HistoryPage = await response.json();
       if (request.signal.aborted) return;
-      if (page.history.length) setBatches((current) => [...current, page.history]);
+      if (before) {
+        if (page.history.length) setBatches((current) => [...current, page.history]);
+      } else {
+        if (background && (window.scrollY > 120 || JSON.stringify(head.current) === JSON.stringify(page.history))) return;
+        head.current = page.history;
+        setBatches(page.history.length ? [page.history] : []);
+      }
       setCursor(page.nextCursor);
       setState("idle");
     } catch {
-      if (!request.signal.aborted) setState("error");
+      if (!request.signal.aborted && !background) setState("error");
     } finally {
-      if (inFlight.current === request) inFlight.current = null;
+      if (inFlight.current?.controller === request) inFlight.current = null;
     }
   }, [filter]);
 
   useEffect(() => {
     if (!initial) void loadPage(null);
     return () => {
-      inFlight.current?.abort();
+      inFlight.current?.controller.abort();
       inFlight.current = null;
     };
   }, [initial, loadPage]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden && window.scrollY <= 120) void loadPage(null, true);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [loadPage]);
 
   useEffect(() => {
     if (!cursor || state !== "idle" || !sentinel.current || !("IntersectionObserver" in window)) return;
@@ -92,11 +110,13 @@ function HistoryFeed({ filter, initial }: { filter: HistoryFilter; initial: Hist
             <th scope="col">Crash time (UTC)</th>
             <th scope="col">Multiplier</th>
             <th scope="col">Outcome</th>
+            <th scope="col">Lose streak</th>
+            <th scope="col">Win</th>
             <th scope="col">Cycle</th>
           </tr></thead>
           {batches.map((rounds) => <RoundRows key={rounds[0].id} rounds={rounds} />)}
           {!batches.length && (
-            <tbody><tr><td className="table-empty" colSpan={5}>
+            <tbody><tr><td className="table-empty" colSpan={7}>
               {state === "idle" ? "No matching rounds yet." : state === "loading" ? "Loading rounds…" : "Round history is unavailable."}
             </td></tr></tbody>
           )}

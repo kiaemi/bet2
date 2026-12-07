@@ -26,11 +26,11 @@ const roundColumns = `
   to_char(COALESCE(crash_at, observed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS timestamp,
   CASE WHEN crash_at IS NULL THEN 'browser' ELSE 'provider' END AS "timeSource",
   source_timestamp AS "sourceTimestamp",
+  cycle_losses AS "loseStreak",
+  total_wins::text AS "totalWins",
   cycle,
   cycle_closed AS "cycleClosed"
 `;
-const timeline = "COALESCE(crash_at, observed_at)";
-
 function preserveTimestampPrecision(round: Round): Round {
   const source = round.sourceTimestamp?.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{7,9})(Z|[+-]\d{2}:\d{2})$/);
   if (!source) return round;
@@ -64,13 +64,13 @@ async function queryHistory(database: pg.Pool | pg.PoolClient, filter: HistoryFi
   const parameters: (number | string)[] = [HISTORY_LIMIT + 1];
   const conditions = [];
   if (filter !== "all") conditions.push(`outcome = $${parameters.push(filter)}`);
-  if (before) conditions.push(`(${timeline}, id) < (
-    SELECT ${timeline}, id FROM aviator.rounds WHERE id = $${parameters.push(before)}::bigint
+  if (before) conditions.push(`(round_order, id) < (
+    SELECT round_order, id FROM aviator.rounds WHERE id = $${parameters.push(before)}::bigint
   )`);
   const { rows } = await database.query<Round>(`
     SELECT ${roundColumns} FROM aviator.rounds
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
-    ORDER BY ${timeline} DESC, rounds.id DESC LIMIT $1
+    ORDER BY round_order DESC, rounds.id DESC LIMIT $1
   `, parameters);
   const history = rows.slice(0, HISTORY_LIMIT).map(preserveTimestampPrecision);
   return { history, nextCursor: rows.length > HISTORY_LIMIT ? history.at(-1)!.id : null };
@@ -99,7 +99,7 @@ export async function getDashboard(
       WHERE s.singleton
     `);
     const { rows: recent } = await client.query<Round>(`
-      SELECT ${roundColumns} FROM aviator.rounds ORDER BY ${timeline} DESC, rounds.id DESC LIMIT 24
+      SELECT ${roundColumns} FROM aviator.rounds ORDER BY round_order DESC, rounds.id DESC LIMIT 24
     `);
     const history = includeHistory ? await queryHistory(client, filter, before) : { history: [], nextCursor: null };
 

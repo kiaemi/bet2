@@ -13,15 +13,13 @@ const baseTime = Date.UTC(2026, 11, 2, 14, 14, 6, 247);
 
 const rounds = multipliers.map((multiplier, index): Round => {
   const number = Number(multiplier);
-  const outcome = number < 1.4 ? "loss" : number > 1.4 ? "win" : "neutral";
+  const outcome = number <= 1.4 ? "loss" : "win";
   stats.cycleLosses = outcome === "loss" ? stats.cycleLosses + 1 : 0;
   if (outcome === "win") {
     stats.wins++;
     stats.cycleWins++;
-  } else if (outcome === "loss") {
-    stats.losses++;
   } else {
-    stats.neutral++;
+    stats.losses++;
   }
 
   const timestamp = new Date(baseTime + index * 21397).toISOString();
@@ -34,6 +32,8 @@ const rounds = multipliers.map((multiplier, index): Round => {
     timestamp,
     timeSource: "provider",
     sourceTimestamp: timestamp,
+    loseStreak: stats.cycleLosses,
+    totalWins: String(stats.wins),
     cycle: stats.cycle,
     cycleClosed,
   };

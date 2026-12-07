@@ -13,6 +13,8 @@ export type Round = {
   timestamp: string;
   timeSource: TimeSource;
   sourceTimestamp: string | null;
+  loseStreak: number;
+  totalWins: string;
   cycle: number;
   cycleClosed: boolean;
 };

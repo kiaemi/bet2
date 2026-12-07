@@ -156,12 +156,13 @@ h1 { margin: 0; font-size: clamp(29px, 3.2vw, 39px); font-weight: 700; line-heig
 .history-batch { animation: history-enter .18s ease-out both; }
 @keyframes history-enter { from { opacity: .65; } to { opacity: 1; } }
 .table-scroll { overflow-x: auto; }
-table { width: 100%; min-width: 670px; table-layout: fixed; text-align: left; border-collapse: collapse; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+table { width: 100%; min-width: 830px; table-layout: fixed; text-align: left; border-collapse: collapse; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
 thead { background: #0f1318; color: #b4becc; }
 th, td { padding: 10px 19px; border-top: 1px solid var(--border); }
 th { font-size: 13px; font-weight: 620; }
-th:nth-child(2) { width: 27%; }
-th:nth-child(5) { width: 21%; }
+th:nth-child(2) { width: 20%; }
+th:nth-child(6) { width: 9%; }
+th:nth-child(7) { width: 17%; }
 td { color: #ced7e1; }
 .round-id { font-weight: 640; }
 .table-date { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
