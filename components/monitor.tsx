@@ -23,6 +23,7 @@ const formatCount = (value: number | undefined) => value === undefined ? "—" :
 
 function CrashChart({ rounds }: { rounds: Round[] }) {
   const [windowSize, setWindowSize] = useState(24);
+  const [activeRoundId, setActiveRoundId] = useState<string | null>(null);
   const recent = rounds.slice(0, windowSize).reverse();
   const max = Math.max(5, ...recent.map((round) => Number(round.multiplier)));
   const rawStep = max / 4;
@@ -30,6 +31,9 @@ function CrashChart({ rounds }: { rounds: Round[] }) {
   const step = ([1, 2, 2.5, 5, 10].find((candidate) => candidate * magnitude >= rawStep) ?? 10) * magnitude;
   const ceiling = step * 4;
   const gridLevels = [4, 3, 2, 1, 0].map((level) => level * step);
+  const activeIndex = recent.findIndex((round) => round.id === activeRoundId);
+  const activeRound = recent[activeIndex];
+  const activeTime = activeRound && displayTimestamp(activeRound.timestamp);
   const start = recent[0] && displayTimestamp(recent[0].timestamp).time.slice(0, 8);
   const end = recent.at(-1) && displayTimestamp(recent.at(-1)!.timestamp).time.slice(0, 8);
 
@@ -59,19 +63,52 @@ function CrashChart({ rounds }: { rounds: Round[] }) {
                 <span>{level >= 10000 ? new Intl.NumberFormat("en", { notation: "compact" }).format(level) : level}×</span>
               </div>
             ))}
-            <div className="bar-list" aria-hidden="true">
+            <div className="bar-list" onPointerLeave={() => setActiveRoundId(null)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setActiveRoundId(null);
+              }}>
               {recent.map((round) => (
-                <div
-                  className={`bar bar-${round.outcome}`}
+                <button
+                  type="button"
+                  className="bar-target"
                   key={round.id}
-                  style={{ height: `${Number(round.multiplier) / ceiling * 100}%` }}
-                  title={`Round ${round.roundId} · ${displayMultiplier(round.multiplier)} · ${displayTimestamp(round.timestamp).time} UTC`}
-                />
+                  aria-label={`Round ${round.roundId}, ${displayMultiplier(round.multiplier)}, ${round.outcome}`}
+                  aria-describedby={activeRoundId === round.id ? "chart-round-tooltip" : undefined}
+                  onPointerEnter={() => setActiveRoundId(round.id)}
+                  onFocus={() => setActiveRoundId(round.id)}
+                  onBlur={() => setActiveRoundId((current) => current === round.id ? null : current)}
+                  onClick={() => setActiveRoundId(round.id)}
+                >
+                  <span className={`bar bar-${round.outcome}`} aria-hidden="true"
+                    style={{ height: `${Number(round.multiplier) / ceiling * 100}%` }} />
+                </button>
               ))}
             </div>
             <div className="threshold-line" style={{ bottom: `${1.4 / ceiling * 100}%` }}>
               <span>1.40×</span>
             </div>
+            {activeRound && activeTime && (
+              <div id="chart-round-tooltip" role="tooltip" className="chart-tooltip" style={{
+                "--round-position": (activeIndex + 0.5) / recent.length,
+                "--bar-height": `${Number(activeRound.multiplier) / ceiling * 100}%`,
+              } as CSSProperties}>
+                <div className="chart-tooltip-heading">
+                  <strong>Round #{activeRound.roundId}</strong>
+                  <span className={`outcome outcome-${activeRound.outcome}`}>{activeRound.outcome}</span>
+                </div>
+                <strong className={`chart-tooltip-multiplier multiplier-${activeRound.outcome}`}>
+                  {displayMultiplier(activeRound.multiplier)}
+                </strong>
+                <dl>
+                  <div className="chart-tooltip-time">
+                    <dt>{activeRound.timeSource === "provider" ? "Crash time" : "Observed time"} (UTC)</dt>
+                    <dd><time dateTime={activeRound.timestamp}>{activeTime.date} · {activeTime.time}</time></dd>
+                  </div>
+                  <div><dt>Loss streak</dt><dd>{activeRound.loseStreak}</dd></div>
+                  <div><dt>Total wins</dt><dd>{activeRound.totalWins}</dd></div>
+                </dl>
+              </div>
+            )}
           </div>
           <figcaption className="chart-times"><span>{start}</span><span>{end} UTC</span></figcaption>
         </figure>

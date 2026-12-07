@@ -109,13 +109,37 @@ h1 { margin: 0; font-size: clamp(29px, 3.2vw, 39px); font-weight: 700; line-heig
 .gridline { position: absolute; inset-inline: 0; border-top: 1px solid #282e37; height: 0; }
 .gridline span { position: absolute; right: calc(100% + 9px); top: -8px; color: var(--muted); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bar-list { position: absolute; inset: 0 18px 0 5px; display: flex; align-items: end; gap: clamp(3px, .75vw, 9px); }
-.bar { flex: 1; min-width: 0; min-height: 2px; border-radius: 4px 4px 0 0; transition: filter .12s; }
-.bar:hover { filter: brightness(1.3); }
+.bar-target { display: flex; align-items: end; flex: 1; min-width: 0; height: 100%; padding: 0; }
+.bar-target:focus-visible { outline-offset: 0; }
+.bar { display: block; width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; transition: filter .12s; }
+.bar-target:hover .bar, .bar-target:focus-visible .bar { filter: brightness(1.3); }
 .bar-win { background: linear-gradient(0deg, #32472e, #8bbd57); border-top: 2px solid var(--lime); }
 .bar-loss { background: linear-gradient(0deg, #462b35, #a35262); border-top: 2px solid #f47e87; }
 .bar-neutral { background: linear-gradient(0deg, #394050, #69778c); border-top: 2px solid var(--neutral); }
 .threshold-line { position: absolute; inset-inline: 0; border-top: 1px dashed #d1d8e3a8; height: 0; pointer-events: none; }
 .threshold-line span { position: absolute; top: -9px; right: -3px; color: #e2e8ef; background: #2c343f; padding: 1px 5px; border-radius: 3px; font-size: 10px; }
+.chart-tooltip {
+  --tooltip-width: min(230px, 100%);
+  position: absolute;
+  z-index: 1;
+  bottom: calc(var(--bar-height) + 8px);
+  left: clamp(0px, calc(5px + (100% - 23px) * var(--round-position) - var(--tooltip-width) / 2), calc(100% - var(--tooltip-width)));
+  width: var(--tooltip-width);
+  padding: 10px 12px;
+  border: 1px solid #363e49;
+  border-radius: 9px;
+  background: #191e25;
+  box-shadow: 0 8px 26px #0006;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.chart-tooltip-heading { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.chart-tooltip-multiplier { display: block; margin-block: 4px; font-size: 20px; overflow-wrap: anywhere; }
+.chart-tooltip dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; margin: 0; }
+.chart-tooltip-time { grid-column: 1 / -1; }
+.chart-tooltip dt { color: var(--muted); }
+.chart-tooltip dd { margin: 0; }
 .chart-times { display: flex; justify-content: space-between; margin: 7px 0 0 35px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart-empty { display: grid; place-items: center; min-height: 203px; color: var(--muted); font-size: 14px; text-align: center; }
 .chart-legend { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 13px; color: #b8c2ce; font-size: 12px; }
