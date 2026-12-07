@@ -1,6 +1,7 @@
 import pg from "pg";
 import { HISTORY_LIMIT, REPEATS_LIMIT, type CollectorStatus, type Dashboard, type HistoryFilter, type MultiplierCount, type Round, type RoundHistory } from "./dashboard-types";
-import { getSampleDashboard, getSampleHistory, getSampleRepeats } from "./sample-data";
+import { getSampleDashboard, getSampleExport, getSampleHistory, getSampleRepeats } from "./sample-data";
+import type { ExportPage, ExportQuery, ExportRound } from "./round-export";
 
 let pool: pg.Pool | undefined;
 
@@ -31,7 +32,7 @@ const roundColumns = `
   cycle,
   cycle_closed AS "cycleClosed"
 `;
-function preserveTimestampPrecision(round: Round): Round {
+function preserveTimestampPrecision<T extends Round>(round: T): T {
   const source = round.sourceTimestamp?.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{7,9})(Z|[+-]\d{2}:\d{2})$/);
   if (!source) return round;
   const wholeSecond = new Date(`${source[1]}${source[3]}`).toISOString().slice(0, 19);
@@ -93,6 +94,39 @@ export async function getRepeats(page: number, multiplier: string | null, repeat
     LIMIT $2 OFFSET $3
   `, [multiplier, REPEATS_LIMIT + 1, (page - 1) * REPEATS_LIMIT, minimum])).rows : getSampleRepeats(page, multiplier, minimum);
   return { page, items: rows.slice(0, REPEATS_LIMIT), hasNext: rows.length > REPEATS_LIMIT };
+}
+
+export async function getRoundExport(query: ExportQuery): Promise<ExportPage> {
+  const database = databasePool();
+  if (!database) return getSampleExport(query);
+
+  const { rows } = await database.query<ExportRound & { snapshot: string | null; export_order: string }>(`
+    WITH boundary AS (SELECT COALESCE($4::bigint, (SELECT max(id) FROM aviator.rounds)) AS id)
+    SELECT boundary.id::text AS snapshot, selected.*
+    FROM boundary LEFT JOIN LATERAL (
+      SELECT ${roundColumns},
+        to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "observedAt",
+        round_order AS export_order
+      FROM aviator.rounds
+      WHERE id <= boundary.id
+        AND ($1::date IS NULL OR COALESCE(crash_at, observed_at) >= ($1::date::timestamp AT TIME ZONE 'UTC'))
+        AND ($2::date IS NULL OR COALESCE(crash_at, observed_at) < (($2::date + 1)::timestamp AT TIME ZONE 'UTC'))
+        AND ($3::bigint IS NULL OR (round_order, id) < (
+          SELECT round_order, id FROM aviator.rounds WHERE id = $3::bigint
+        ))
+      ORDER BY round_order DESC, rounds.id DESC
+      LIMIT $5
+    ) AS selected ON true
+    ORDER BY selected.export_order DESC, selected.id::bigint DESC
+  `, [query.from, query.to, query.cursor, query.snapshot, query.take + 1]);
+  const page = rows.filter((row) => row.id !== null).slice(0, query.take)
+    .map(({ snapshot, export_order, ...round }) => preserveTimestampPrecision(round));
+  return {
+    rounds: page,
+    nextCursor: rows.length > query.take ? page.at(-1)!.id : null,
+    snapshot: rows[0].snapshot,
+    sample: false,
+  };
 }
 
 export async function getDashboard(

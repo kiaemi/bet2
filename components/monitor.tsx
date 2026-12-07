@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { DashboardHeader } from "@/components/dashboard-header";
+import { ExportRounds } from "@/components/export-rounds";
 import { LOSS_LIMIT, type Dashboard, type Round } from "@/lib/dashboard-types";
 import { displayMultiplier, displayTimestamp } from "@/lib/format-round";
 
@@ -239,7 +240,10 @@ export function Monitor({ initial }: { initial: Dashboard | null }) {
             <h1>Round overview</h1>
             <p>Crash multipliers, win and loss counters, and cycle history.</p>
           </div>
-          <div className="source-label"><Radio size={16} aria-hidden="true" /> BetForward <span>·</span> Aviator</div>
+          <div className="overview-actions">
+            <div className="source-label"><Radio size={16} aria-hidden="true" /> BetForward <span>·</span> Aviator</div>
+            <ExportRounds />
+          </div>
         </div>
 
         <section aria-label="Round totals" className="metric-grid">

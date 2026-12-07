@@ -1,4 +1,5 @@
 import { HISTORY_LIMIT, LOSS_LIMIT, REPEATS_LIMIT, type Dashboard, type HistoryFilter, type MultiplierCount, type Round, type RoundHistory } from "./dashboard-types";
+import type { ExportPage, ExportQuery } from "./round-export";
 
 const multipliers = [
   "1.11", "2.73", "1.20", "1.09", "1.83", "1.25", "3.17", "1.00", "1.13", "1.40",
@@ -76,4 +77,15 @@ export function getSampleRepeats(page: number, multiplier: string | null, minimu
     .sort(([a, aCount], [b, bCount]) => bCount - aCount || a - b)
     .slice(offset, offset + REPEATS_LIMIT + 1)
     .map(([value, count]) => ({ multiplier: String(value), occurrences: String(count) }));
+}
+
+export function getSampleExport({ from, to, cursor, snapshot, take }: ExportQuery): ExportPage {
+  const ceiling = snapshot ?? rounds[0].id;
+  const matching = rounds.filter((round) => {
+    const date = round.timestamp.slice(0, 10);
+    return BigInt(round.id) <= BigInt(ceiling) && (!cursor || BigInt(round.id) < BigInt(cursor)) &&
+      (!from || date >= from) && (!to || date <= to);
+  }).slice(0, take + 1);
+  const page = matching.slice(0, take).map((round) => ({ ...round, observedAt: round.timestamp }));
+  return { rounds: page, nextCursor: matching.length > take ? page.at(-1)!.id : null, snapshot: ceiling, sample: true };
 }
